@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Network, Search, CheckCircle2, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Network, Search, CheckCircle2, Send, X, RotateCcw } from 'lucide-react';
 import {
   getSeverityBadge,
   getActionColor,
@@ -7,12 +7,23 @@ import {
   getIpColor,
 } from '../../utils/colorMap.js';
 
-export default function Stage1Network({ data, isCompleted, onVerify, submitting }) {
+const CIA_PILLARS = ['Confidentiality', 'Integrity', 'Availability'];
+
+export default function Stage1Network({ data, isCompleted, onVerify, submitting, externalPick }) {
   const [search, setSearch] = useState('');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [actionFilter, setActionFilter] = useState('ALL');
   const [attackerIp, setAttackerIp] = useState(isCompleted ? '10.42.8.19' : '');
   const [ciaPillar, setCiaPillar] = useState(isCompleted ? 'Confidentiality' : '');
+  const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    if (externalPick?.action === 'pick_ip' && externalPick.value && !isCompleted) {
+      setAttackerIp(externalPick.value);
+      setSeverityFilter('CRITICAL');
+      setFormError('');
+    }
+  }, [externalPick, isCompleted]);
 
   const logs = data?.logs || [];
 
@@ -45,71 +56,105 @@ export default function Stage1Network({ data, isCompleted, onVerify, submitting 
     return { crit, warn, info };
   }, [logs]);
 
+  const resetFilters = () => {
+    setSearch('');
+    setSeverityFilter('ALL');
+    setActionFilter('ALL');
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    onVerify({ attackerIp: attackerIp.trim(), ciaPillar: ciaPillar.trim() });
+    if (!attackerIp.trim()) {
+      setFormError('Enter or click an attacker source IP from the log table.');
+      return;
+    }
+    if (!ciaPillar) {
+      setFormError('Select the violated CIA Triad pillar.');
+      return;
+    }
+    setFormError('');
+    onVerify({ attackerIp: attackerIp.trim(), ciaPillar });
   };
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="soc-card rounded-lg p-5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-sky-950/80 text-sky-300 border border-sky-800/70">
-              STAGE 01
+    <div className="space-y-5">
+      {/* Editorial Stage Header */}
+      <header className="pb-3 border-b border-[#184a25] flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#00ff41]/15 text-[#00ff41] border border-[#00ff41]/45">
+              EVENT 01 · 3D SIEM WALL
             </span>
-            <span className="text-xs font-mono text-slate-400">
-              Firewalls, IDS &amp; CIA Triad
-            </span>
+            <span className="text-[#86d99a]">Firewalls, IDS &amp; CIA Triad</span>
           </div>
-          {isCompleted && (
-            <span className="inline-flex items-center gap-1 text-xs font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/70 px-2 py-0.5 rounded">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Verified
-            </span>
-          )}
+          <h1 className="text-lg font-bold tracking-tight text-[#e2ffe8] font-mono">
+            SIEM Explorer — Isolate the Attacker IP
+          </h1>
+          <p className="text-xs text-[#86d99a] leading-relaxed">
+            Click <span className="text-[#ff6688] font-semibold">CRIT 7</span> (or click the{' '}
+            <span className="text-[#ff6688] font-semibold">red 3D attacker node</span> in the room)
+            to isolate the internal host attacking{' '}
+            <code className="text-[#00ff41] bg-[#041007] px-1 rounded border border-[#184a25]">
+              10.42.0.10
+            </code>{' '}
+            and pick the violated CIA pillar.
+          </p>
         </div>
-        <h2 className="text-lg font-semibold text-white">SIEM Log Viewer — Identify the Internal Pivot IP</h2>
-        <p className="text-sm text-slate-400 leading-relaxed">
-          Review the firewall, IDS, and DLP events targeting{' '}
-          <span className="font-mono text-sky-400">{data?.targetHost}</span>. Filter out routine
-          campus traffic and external internet scans to pinpoint the{' '}
-          <strong className="text-slate-200">internal attacker pivot IP</strong> behind the port
-          scan, SSH brute-force, and exam record exfiltration, then identify the violated{' '}
-          <strong className="text-slate-200">CIA Triad pillar</strong>.
-        </p>
-      </div>
 
-      {/* SIEM Controls + Legend + Table */}
-      <div className="soc-card rounded-lg p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+        {isCompleted && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#00ff41] bg-[#00ff41]/15 border border-[#00ff41]/45 px-2.5 py-1 rounded shrink-0 self-start">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            CLEARED
+          </span>
+        )}
+      </header>
+
+      {/* SIEM Workbench Surface */}
+      <section className="rounded-lg border border-[#184a25] bg-[#050d07]/90 overflow-hidden">
+        {/* Filter Toolbar */}
+        <div className="p-3 border-b border-[#113019] flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-[#4d8f5d] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search IP, port, service, or log message..."
-              className="soc-input w-full pl-8 pr-3 py-1.5 rounded-md text-xs font-mono placeholder:text-slate-600"
+              placeholder="Filter IP, port, service..."
+              aria-label="Filter SIEM logs"
+              className="soc-input w-full pl-8 pr-7 py-1.5 rounded-md text-xs font-mono placeholder:text-[#3d734b]"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#4d8f5d] hover:text-white cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Severity filter buttons colored by value */}
-          <div className="flex items-center gap-1 text-[11px] font-mono">
+          {/* Segmented Severity Filter */}
+          <div
+            role="group"
+            aria-label="Severity filter"
+            className="inline-flex items-center rounded-md bg-[#020603] border border-[#113019] p-0.5 text-[11px] font-mono"
+          >
             {[
-              { val: 'ALL', label: `ALL (${logs.length})`, active: 'bg-slate-700 text-white border-slate-500' },
-              { val: 'CRITICAL', label: `CRIT (${counts.crit})`, active: 'bg-red-950 text-red-300 border-red-700' },
-              { val: 'WARN', label: `WARN (${counts.warn})`, active: 'bg-amber-950 text-amber-300 border-amber-700' },
-              { val: 'INFO', label: `INFO (${counts.info})`, active: 'bg-slate-800 text-slate-200 border-slate-600' },
+              { val: 'ALL', label: `ALL ${logs.length}`, active: 'bg-[#0a2612] text-[#00ff41] border border-[#00ff41]/50' },
+              { val: 'CRITICAL', label: `CRIT ${counts.crit}`, active: 'bg-[#ff003c]/20 text-[#ff6688] border border-[#ff003c]/50' },
+              { val: 'WARN', label: `WARN ${counts.warn}`, active: 'bg-[#ffaa00]/20 text-[#ffcc44] border border-[#ffaa00]/50' },
+              { val: 'INFO', label: `INFO ${counts.info}`, active: 'bg-[#00e5ff]/18 text-[#66f0ff] border border-[#00e5ff]/45' },
             ].map((item) => (
               <button
                 key={item.val}
                 type="button"
                 onClick={() => setSeverityFilter(item.val)}
-                className={`px-2 py-1.5 rounded border transition cursor-pointer ${
+                className={`px-2 py-1 rounded transition cursor-pointer ${
                   severityFilter === item.val
-                    ? item.active
-                    : 'bg-[#0d1016] border-[#232936] text-slate-500 hover:text-slate-200'
+                    ? `${item.active} font-bold`
+                    : 'text-[#4d8f5d] hover:text-[#e2ffe8] border border-transparent'
                 }`}
               >
                 {item.label}
@@ -117,23 +162,27 @@ export default function Stage1Network({ data, isCompleted, onVerify, submitting 
             ))}
           </div>
 
-          {/* Action filter buttons */}
-          <div className="flex items-center gap-1 text-[11px] font-mono">
+          {/* Segmented Action Filter */}
+          <div
+            role="group"
+            aria-label="Action filter"
+            className="inline-flex items-center rounded-md bg-[#020603] border border-[#113019] p-0.5 text-[11px] font-mono"
+          >
             {['ALL', 'ALERT', 'BLOCK', 'ALLOW'].map((act) => (
               <button
                 key={act}
                 type="button"
                 onClick={() => setActionFilter(act)}
-                className={`px-2 py-1.5 rounded border transition cursor-pointer ${
+                className={`px-2 py-1 rounded transition cursor-pointer ${
                   actionFilter === act
                     ? act === 'ALERT'
-                      ? 'bg-red-950/70 text-red-300 border-red-800'
+                      ? 'bg-[#ff003c]/20 text-[#ff6688] border border-[#ff003c]/50 font-bold'
                       : act === 'BLOCK'
-                        ? 'bg-orange-950/70 text-orange-300 border-orange-800'
+                        ? 'bg-[#ffaa00]/20 text-[#ffcc44] border border-[#ffaa00]/50 font-bold'
                         : act === 'ALLOW'
-                          ? 'bg-emerald-950/70 text-emerald-300 border-emerald-800'
-                          : 'bg-slate-700 text-white border-slate-500'
-                    : 'bg-[#0d1016] border-[#232936] text-slate-500 hover:text-slate-200'
+                          ? 'bg-[#00ff41]/18 text-[#00ff41] border border-[#00ff41]/50 font-bold'
+                          : 'bg-[#0a2612] text-[#00ff41] border border-[#00ff41]/50 font-bold'
+                    : 'text-[#4d8f5d] hover:text-[#e2ffe8] border border-transparent'
                 }`}
               >
                 {act}
@@ -142,127 +191,188 @@ export default function Stage1Network({ data, isCompleted, onVerify, submitting 
           </div>
         </div>
 
-        {/* Subnet Color Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500 px-1">
+        {/* Subnet Legend + Row Counter */}
+        <div className="px-3.5 py-2 border-b border-[#113019] bg-[#030905] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#4d8f5d]">
           <div className="flex flex-wrap items-center gap-3">
-            <span>IP Legend:</span>
-            <span className="text-sky-400">● 10.42.0.x Core</span>
-            <span className="text-amber-300">● 10.42.8.x Lab Subnet</span>
-            <span className="text-rose-400">● External WAN</span>
-            <span className="text-slate-300">● Campus LAN</span>
+            <span className="inline-flex items-center gap-1 text-[#00ff41]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00ff41]" />
+              .0.x Core
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#ffaa00]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#ffaa00]" />
+              .8.x Lab
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#ff6688]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#ff003c]" />
+              WAN
+            </span>
           </div>
-          <span>
-            Showing <strong className="text-slate-300">{filteredLogs.length}</strong> / {logs.length} events
-          </span>
+          <div>
+            Showing <span className="text-[#00ff41] font-bold">{filteredLogs.length}</span> / {logs.length}
+          </div>
         </div>
 
-        {/* SIEM Table */}
-        <div className="rounded-md border border-[#232936] overflow-hidden bg-[#0b0d11]">
-          <div className="max-h-[380px] overflow-auto">
+        {/* Log Data Table */}
+        <div className="bg-[#020603] max-h-[260px] overflow-auto">
+          {filteredLogs.length === 0 ? (
+            <div className="py-10 px-4 text-center space-y-2.5">
+              <p className="text-xs text-[#86d99a]">
+                No SIEM events match the current filter.
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Filters
+              </button>
+            </div>
+          ) : (
             <table className="w-full text-left border-collapse font-mono text-[11px]">
-              <thead className="sticky top-0 bg-[#141821] text-slate-400 border-b border-[#232936] z-10">
+              <thead className="sticky top-0 bg-[#07180c] text-[#86d99a] border-b border-[#113019] z-10">
                 <tr>
-                  <th className="py-2 px-2.5 font-medium">ID</th>
-                  <th className="py-2 px-2.5 font-medium">TIME</th>
-                  <th className="py-2 px-2.5 font-medium">SEV</th>
-                  <th className="py-2 px-2.5 font-medium">ACTION</th>
-                  <th className="py-2 px-2.5 font-medium">SRC IP</th>
-                  <th className="py-2 px-2.5 font-medium">DST IP:PORT</th>
-                  <th className="py-2 px-2.5 font-medium">SERVICE</th>
-                  <th className="py-2 px-2.5 font-medium">EVENT MESSAGE</th>
+                  <th className="py-2 px-2.5 font-semibold">SEV</th>
+                  <th className="py-2 px-2.5 font-semibold">ACT</th>
+                  <th className="py-2 px-2.5 font-semibold">SRC IP</th>
+                  <th className="py-2 px-2.5 font-semibold">DST:PORT</th>
+                  <th className="py-2 px-2.5 font-semibold">MESSAGE</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1a1f29]">
-                {filteredLogs.map((log) => (
-                  <tr
-                    key={log.id}
-                    onClick={() => !isCompleted && setAttackerIp(log.srcIp)}
-                    title="Click row to copy Source IP to answer input"
-                    className={`cursor-pointer transition hover:bg-[#191f2b] ${
-                      log.severity === 'CRITICAL'
-                        ? 'bg-red-950/20'
-                        : log.severity === 'WARN'
-                          ? 'bg-amber-950/10'
-                          : ''
-                    }`}
-                  >
-                    <td className="py-1.5 px-2.5 text-slate-600">{log.id}</td>
-                    <td className="py-1.5 px-2.5 text-slate-400 whitespace-nowrap">{log.timestamp}</td>
-                    <td className="py-1.5 px-2.5">
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${getSeverityBadge(log.severity)}`}>
-                        {log.severity}
-                      </span>
-                    </td>
-                    <td className={`py-1.5 px-2.5 ${getActionColor(log.action)}`}>{log.action}</td>
-                    <td className={`py-1.5 px-2.5 whitespace-nowrap font-medium ${getIpColor(log.srcIp)}`}>
-                      {log.srcIp}
-                    </td>
-                    <td className="py-1.5 px-2.5 whitespace-nowrap">
-                      <span className={getIpColor(log.dstIp)}>{log.dstIp}</span>
-                      <span className="text-slate-600">:</span>
-                      <span className="text-slate-400">{log.port}</span>
-                    </td>
-                    <td className="py-1.5 px-2.5">
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] ${getServiceBadge(log.service)}`}>
-                        {log.service}
-                      </span>
-                    </td>
-                    <td className="py-1.5 px-2.5 text-slate-300">{log.message}</td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-[#0d2213]">
+                {filteredLogs.map((log) => {
+                  const isPicked = !isCompleted && attackerIp === log.srcIp;
+                  return (
+                    <tr
+                      key={log.id}
+                      onClick={() => !isCompleted && setAttackerIp(log.srcIp)}
+                      title={isCompleted ? undefined : 'Click row to populate Source IP below'}
+                      className={`transition-colors ${!isCompleted ? 'cursor-pointer' : ''} ${
+                        isPicked
+                          ? 'bg-[#00ff41]/18'
+                          : log.severity === 'CRITICAL'
+                            ? 'bg-[#ff003c]/[0.09] hover:bg-[#ff003c]/[0.18]'
+                            : log.severity === 'WARN'
+                              ? 'bg-[#ffaa00]/[0.06] hover:bg-[#ffaa00]/[0.13]'
+                              : 'hover:bg-[#07180c]'
+                      }`}
+                    >
+                      <td className="py-1.5 px-2.5">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${getSeverityBadge(
+                            log.severity
+                          )}`}
+                        >
+                          {log.severity}
+                        </span>
+                      </td>
+                      <td className={`py-1.5 px-2.5 ${getActionColor(log.action)}`}>{log.action}</td>
+                      <td className={`py-1.5 px-2.5 whitespace-nowrap ${getIpColor(log.srcIp)}`}>
+                        {log.srcIp}
+                      </td>
+                      <td className="py-1.5 px-2.5 whitespace-nowrap">
+                        <span className={getIpColor(log.dstIp)}>{log.dstIp}</span>
+                        <span className="text-[#3d734b]">:</span>
+                        <span className="text-[#86d99a]">{log.port}</span>
+                      </td>
+                      <td className="py-1.5 px-2.5 text-[#e2ffe8]">{log.message}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          </div>
+          )}
         </div>
-      </div>
 
-      {/* Verification Form */}
-      {!isCompleted && (
-        <form onSubmit={handleSubmit} className="soc-card rounded-lg p-5 space-y-4">
-          <div className="flex items-center gap-2 text-xs font-mono font-semibold text-slate-200 uppercase">
-            <Network className="w-4 h-4 text-sky-400" /> Submit Stage 1 Findings
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-mono text-slate-400 mb-1.5">
-                Attacker Internal Pivot IP
-              </label>
-              <input
-                type="text"
-                required
-                value={attackerIp}
-                onChange={(e) => setAttackerIp(e.target.value)}
-                placeholder="e.g., 10.42.x.x"
-                className="soc-input w-full px-3 py-2 rounded-md font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-mono text-slate-400 mb-1.5">
-                CIA Triad Pillar Violated by Exam Data Exfiltration
-              </label>
-              <select
-                required
-                value={ciaPillar}
-                onChange={(e) => setCiaPillar(e.target.value)}
-                className="soc-input w-full px-3 py-2 rounded-md font-mono text-sm"
-              >
-                <option value="">-- Select CIA Pillar --</option>
-                <option value="Confidentiality">Confidentiality</option>
-                <option value="Integrity">Integrity</option>
-                <option value="Availability">Availability</option>
-              </select>
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-sm transition cursor-pointer"
+        {/* Integrated Verification Footer */}
+        {!isCompleted && (
+          <form
+            onSubmit={handleSubmit}
+            className="border-t border-[#184a25] bg-[#040c06] p-4 space-y-3"
           >
-            <Send className="w-3.5 h-3.5" />
-            {submitting ? 'Verifying...' : 'Verify & Unlock Stage 2'}
-          </button>
-        </form>
-      )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#00ff41]">
+                <Network className="w-4 h-4 text-[#00ff41]" />
+                Submit Event 01 Findings
+              </div>
+              <span className="text-[10px] font-mono text-[#4d8f5d]">
+                Click red 3D node or table row
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="stage1-ip"
+                  className="block text-xs font-mono text-[#86d99a] mb-1"
+                >
+                  Attacker Internal Pivot IP
+                </label>
+                <input
+                  id="stage1-ip"
+                  type="text"
+                  value={attackerIp}
+                  onChange={(e) => {
+                    setAttackerIp(e.target.value);
+                    if (formError) setFormError('');
+                  }}
+                  placeholder="e.g., 10.42.8.19"
+                  className="soc-input w-full px-3 py-2 rounded-md font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <span className="block text-xs font-mono text-[#86d99a] mb-1">
+                  Violated CIA Triad Pillar
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Violated CIA Triad Pillar"
+                  className="grid grid-cols-3 gap-1.5 bg-[#020603] border border-[#184a25] rounded-md p-1"
+                >
+                  {CIA_PILLARS.map((pillar) => {
+                    const selected = ciaPillar === pillar;
+                    return (
+                      <button
+                        key={pillar}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setCiaPillar(pillar);
+                          if (formError) setFormError('');
+                        }}
+                        className={`py-1.5 px-2 rounded text-xs font-mono font-semibold transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#00ff41]/20 text-[#00ff41] border border-[#00ff41]/55'
+                            : 'text-[#4d8f5d] hover:text-[#e2ffe8] border border-transparent'
+                        }`}
+                      >
+                        {pillar}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="btn-primary w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md font-mono font-bold text-xs sm:text-sm cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {submitting ? 'Verifying...' : 'Unlock Event 02'}
+              </button>
+            </div>
+
+            {formError && (
+              <p role="alert" className="text-xs text-red-300 font-medium">
+                {formError}
+              </p>
+            )}
+          </form>
+        )}
+      </section>
     </div>
   );
 }

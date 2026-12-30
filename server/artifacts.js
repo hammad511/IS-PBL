@@ -36,9 +36,13 @@ export const INCIDENT_META = {
   incidentId: 'INC-2026-0214',
   organization: 'National University of Technology (NUTECH)',
   course: 'CS290 — Information Security',
+  semester: 'Fall 2026',
+  instructor: 'Syeda Wajiha Zahra',
+  group: 'Group 9',
+  totalStages: 5,
   incidentDate: '2026-12-04',
   breachTime: '02:14:00 AM',
-  durationSeconds: 30 * 60, // 30 minutes
+  durationSeconds: 45 * 60, // 45 minutes
   hintPenaltySeconds: 120,  // 2 minutes per hint
 };
 
@@ -193,14 +197,14 @@ export const STAGE4_FILES = {
 };
 
 // ---------------------------------------------------------------------------
-// Stage 6: 3 X.509 Certificates & Signed Emergency Patches
+// Stage 5 (Part B): 3 X.509 Certificates & Signed Emergency Patches
 // ---------------------------------------------------------------------------
 const PATCH_ALPHA_HASH = sha256('NUTECH_EMERGENCY_PATCH_ALPHA_2025');
 const PATCH_BETA_ACTUAL_HASH = sha256('NUTECH_TAMPERED_PATCH_BETA_2026_ROGUE');
 const PATCH_BETA_SIGNED_HASH = sha256('NUTECH_ORIGINAL_PATCH_BETA_2026');
 const PATCH_GAMMA_HASH = sha256('NUTECH_EMERGENCY_KILLSWITCH_PATCH_GAMMA_2026_VERIFIED');
 
-export const STAGE6_CERTIFICATES = [
+export const STAGE5_CERTIFICATES = [
   {
     patchId: 'PATCH-ALPHA',
     fileName: 'emergency_abort_v1.2.pkg',
@@ -269,12 +273,8 @@ export const STAGE_HINTS = {
     'svc_registrar.bin has a mismatched SHA-256 hash. Run `cat behavior_trace.log` or `strings svc_registrar.bin` — it encrypts files with AES-256, drops a BTC ransom note, and spreads via SMB: that is classic Ransomware.',
   ],
   5: [
-    'The intercepted C2 payload from Stage 3 is layered: first decode it with "From Base64", then decrypt the resulting text using "Vigenère Decrypt".',
-    'Use the decryption key recovered from Stage 4 (BLACKOUT) in the Vigenère Decrypt step after From Base64. Extract the AUTH_CODE value (starts with NUTECH-ABORT-...).',
-  ],
-  6: [
-    'Cross-check all 3 X.509 certificates against the C2 intel (Expected CN: patch.nutech.edu.pk, Trusted CA: NUTECH-ROOT-CA-2026), today\'s incident date (2026-12-04), and run the RSA Signature Verifier on each patch.',
-    'PATCH-ALPHA expired in 2025, and PATCH-BETA is self-signed with a mismatched SHA-256 payload digest. Only PATCH-GAMMA passes CA trust, validity dates, and signature integrity.',
+    'Part A (Crypto): Decode the intercepted Stage 3 C2 payload with "From Base64", then add "Vigenère Decrypt" using the key BLACKOUT (from Stage 4) to reveal the AUTH_CODE, expected CN (patch.nutech.edu.pk), and trusted CA (NUTECH-ROOT-CA-2026).',
+    'Part B (PKI): Audit all 3 certificates against incident date 2026-12-04 and trusted CA NUTECH-ROOT-CA-2026. PATCH-ALPHA expired in 2025, and PATCH-BETA is self-signed with a SHA-256 digest mismatch. Deploy PATCH-GAMMA with AUTH_CODE NUTECH-ABORT-9472.',
   ],
 };
 
@@ -283,36 +283,35 @@ export const LEARNING_SUMMARY = [
     stage: 1,
     title: 'Network Intruder',
     topic: 'Firewalls, IDS & CIA Triad',
+    owner: 'Hammad Ali Tariq (f25605121)',
     takeaway: 'Analyzed SIEM/IDS logs to distinguish normal campus traffic from internal port scanning, SSH brute-forcing, and confidential data exfiltration.',
   },
   {
     stage: 2,
     title: 'Who Has Access?',
     topic: 'Authentication & RBAC',
+    owner: 'Fahad Abbas (f25605131)',
     takeaway: 'Audited an RBAC permission matrix and session logs to detect unauthorized privilege escalation (Principle of Least Privilege violation).',
   },
   {
     stage: 3,
     title: 'Database Under Attack',
     topic: 'Database Security & SQL Injection',
+    owner: 'Tanseer Hayat (f25605133)',
     takeaway: 'Exploited unsanitized SQL string concatenation in a live SQLite sandbox via UNION-based SQLi — demonstrating why parameterized queries are mandatory.',
   },
   {
     stage: 4,
     title: 'File Integrity & Malware Detective',
     topic: 'Cryptographic Hashing & Malware Analysis',
+    owner: 'Malik Abdullah Ali (f25605134)',
     takeaway: 'Used SHA-256 digests to detect binary tampering against a known-good manifest and classified ransomware behavior from EDR traces.',
   },
   {
     stage: 5,
-    title: 'Crack the Code',
-    topic: 'Applied Cryptography',
-    takeaway: 'Reversed a multi-layer Base64 + Vigenère cipher using recovered key material to decode an intercepted C2 instruction.',
-  },
-  {
-    stage: 6,
-    title: 'Digital Identity — Kill-Switch',
-    topic: 'PKI, X.509 Certificates & Digital Signatures',
-    takeaway: 'Validated certificate chains, issuer trust, expiration windows, and SHA-256 signature digests to reject forged/expired patches.',
+    title: 'Crack the Code & PKI Kill-Switch',
+    topic: 'Applied Cryptography, PKI & Digital Signatures',
+    owner: 'Anza Tariq (f25605159)',
+    takeaway: 'Reversed a layered Base64 + Vigenère cipher to recover the kill-switch auth code, then validated X.509 certificate chains, validity windows, and RSA SHA-256 signatures to deploy the authentic patch.',
   },
 ];

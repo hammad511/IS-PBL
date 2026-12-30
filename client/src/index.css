@@ -1,59 +1,198 @@
 @import "tailwindcss";
 
+:root {
+  --bg-canvas: #030504;
+  --bg-surface: #070e09;
+  --bg-elevated: #0c1810;
+  --bg-inset: #020603;
+  --border-subtle: #113019;
+  --border-default: #184a25;
+  --border-strong: #00ff41;
+  --hacker-green: #00ff41;
+  --hacker-cyan: #00e5ff;
+  --hacker-amber: #ffaa00;
+  --hacker-red: #ff003c;
+  --text-primary: #e2ffe8;
+  --text-secondary: #86d99a;
+  --text-muted: #4d8f5d;
+}
+
 @layer base {
-  body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #0b0d11;
-    color: #e2e8f0;
-    min-height: 100vh;
+  html {
+    color-scheme: dark;
   }
 
-  code, pre, .font-mono {
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    min-height: 100vh;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  code,
+  pre,
+  .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #00ff41;
+    outline-offset: 2px;
+  }
 }
 
-/* Crisp flat operational surfaces (Splunk / Kibana / Datadog style — no neon glow or glass blur) */
+/* Matrix Hacker Terminal Surfaces */
+.soc-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.soc-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+}
+
+.soc-inset {
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
 .soc-card {
-  background-color: #12151c;
-  border: 1px solid #232936;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
 }
 
-.soc-card-elevated {
-  background-color: #161a23;
-  border: 1px solid #2b3342;
-}
-
-.soc-card-danger {
-  background-color: #1a1115;
-  border: 1px solid #5c222a;
+.hacker-glass {
+  background-color: rgba(4, 10, 6, 0.84);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(0, 255, 65, 0.28);
+  box-shadow: 0 0 28px rgba(0, 255, 65, 0.08), inset 0 1px 0 rgba(0, 255, 65, 0.14);
 }
 
 .soc-input {
-  background-color: #0d1016;
-  border: 1px solid #2b3342;
-  color: #f1f5f9;
+  background-color: #020704;
+  border: 1px solid #1a5429;
+  color: #d8ffe0;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.soc-input:hover:not(:disabled):not(:focus) {
+  border-color: #00cc34;
 }
 
 .soc-input:focus {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18);
+  border-color: #00ff41;
+  box-shadow: 0 0 0 2px rgba(0, 255, 65, 0.24), 0 0 12px rgba(0, 255, 65, 0.18);
 }
 
-/* Clean scrollbars */
+.soc-input:disabled,
+.soc-input[readonly] {
+  opacity: 0.82;
+}
+
+/* Hacker Role-Based Neon Buttons */
+.btn-primary {
+  background-color: #00c834;
+  color: #020804;
+  border: 1px solid #00ff41;
+  box-shadow: 0 0 14px rgba(0, 255, 65, 0.28);
+  transition: all 150ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #00ff41;
+  color: #020804;
+  box-shadow: 0 0 22px rgba(0, 255, 65, 0.5);
+}
+
+.btn-primary:active:not(:disabled) {
+  background-color: #00a82b;
+}
+
+.btn-primary:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-important {
+  background-color: rgba(255, 170, 0, 0.18);
+  color: #ffd166;
+  border: 1px solid rgba(255, 170, 0, 0.6);
+  transition: all 150ms ease;
+}
+
+.btn-important:hover:not(:disabled) {
+  background-color: rgba(255, 170, 0, 0.32);
+  border-color: #ffaa00;
+  color: #ffffff;
+}
+
+.btn-important:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  background-color: #cc0030;
+  color: #ffffff;
+  border: 1px solid #ff003c;
+  box-shadow: 0 0 14px rgba(255, 0, 60, 0.32);
+  transition: all 150ms ease;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background-color: #ff003c;
+  border-color: #ff4d79;
+  box-shadow: 0 0 22px rgba(255, 0, 60, 0.55);
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-secondary {
+  background-color: rgba(9, 20, 13, 0.9);
+  color: #c8ffd4;
+  border: 1px solid #1b522a;
+  transition: all 150ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: rgba(0, 255, 65, 0.12);
+  border-color: #00ff41;
+  color: #ffffff;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Matrix Neon Scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d1016;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2b3342;
-  border-radius: 4px;
+  background: #184a25;
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3d485c;
+  background: #00ff41;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }

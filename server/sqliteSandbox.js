@@ -63,7 +63,7 @@ function createSandboxDb() {
   insertExfil.run(
     902,
     'WIPER_NOTE',
-    'TIMER_ARMED_30M',
+    'TIMER_ARMED_45M',
     'Only a valid NUTECH-ROOT-CA-2026 signed kill-switch package can abort the wiper.',
     '2026-12-04 02:16:15'
   );

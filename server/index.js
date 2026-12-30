@@ -11,7 +11,7 @@ import {
   STAGE2_RBAC,
   STAGE3_C2_PAYLOAD,
   STAGE5_KEY,
-  STAGE6_CERTIFICATES,
+  STAGE5_CERTIFICATES,
   STAGE_HINTS,
 } from './artifacts.js';
 import { executeSandboxedQuery, getSandboxDb } from './sqliteSandbox.js';
@@ -29,8 +29,166 @@ app.use(express.json());
 // Initialize SQLite sandbox eagerly so first query is instant
 getSandboxDb();
 
-// In-memory session store (persists for the lifetime of the server process)
+const SESSION_COOKIE = 'soc_session';
+const SESSION_SECRET = crypto
+  .createHash('sha256')
+  .update(process.env.SESSION_SECRET || process.env.VERCEL_PROJECT_ID || 'operation-blackout-nutech-cs290-soc-2026')
+  .digest();
+
+const STAGE_EVIDENCE = {
+  0: [
+    {
+      stage: 0,
+      label: 'Incident Target',
+      value: '10.42.0.10 (registrar-core)',
+      detail: 'Breach detected at 02:14 AM — Wiper armed on 45m timer',
+    },
+  ],
+  1: [
+    { stage: 1, label: 'Attacker Pivot IP', value: '10.42.8.19', detail: 'Internal lab host performing SYN scan, SSH brute-force & data exfil' },
+    { stage: 1, label: 'CIA Pillar Breached', value: 'Confidentiality', detail: 'Unauthorized exfiltration of fall2026_exam_records.tar.gz' },
+  ],
+  2: [
+    { stage: 2, label: 'Compromised Account', value: 'm.hamza_lab', detail: 'Escalated LAB_ASSISTANT -> SUPER_ADMIN at 02:15:08 (Ticket: NONE)' },
+  ],
+  3: [
+    { stage: 3, label: 'Encrypted C2 Payload', value: STAGE3_C2_PAYLOAD, detail: 'Extracted via UNION SELECT from hidden exfil_notes table' },
+    { stage: 3, label: 'File System Lead', value: '/var/registrar/bin/', detail: 'Check binary SHA-256 hashes against known_good.sha256' },
+  ],
+  4: [
+    { stage: 4, label: 'Tampered Binary', value: 'svc_registrar.bin', detail: 'SHA-256 mismatch against known_good.sha256' },
+    { stage: 4, label: 'Malware Type', value: 'Ransomware', detail: 'AES-256 encryption + 4.5 BTC ransom note + SMB/445 spread' },
+    { stage: 4, label: 'C2 Decryption Key', value: STAGE5_KEY, detail: 'Use with Vigenère Decrypt after From Base64 in Stage 5' },
+  ],
+  5: [
+    { stage: 5, label: 'Kill-Switch Endpoint', value: '/api/v1/emergency/abort-wiper', detail: 'Decrypted from C2 message via Base64 + Vigenère (key: BLACKOUT)' },
+    { stage: 5, label: 'Kill-Switch Auth Code', value: 'NUTECH-ABORT-9472', detail: 'Verified authorization token for wiper abort' },
+    { stage: 5, label: 'Verified Patch', value: 'PATCH-GAMMA (nutech_killswitch_v2.6.pkg)', detail: 'Valid NUTECH-ROOT-CA-2026 X.509 signature & SHA-256 digest match' },
+  ],
+};
+
+// In-memory session store (persists for the lifetime of a warm server process)
 const sessions = new Map();
+
+function encodeSessionToken(session) {
+  const compact = {
+    i: session.id,
+    t: session.teamName,
+    s: session.status,
+    sa: session.startedAt,
+    ea: session.endedAt,
+    fr: session.finalRemainingSeconds,
+    ps: session.penaltySeconds,
+    cs: session.currentStage,
+    cp: session.completedStages,
+    fa: session.failedAttempts,
+    hc: [1, 2, 3, 4, 5].map((st) => (session.unlockedHints?.[st] || []).length),
+    sq: session.sqliQueriesCount || 0,
+  };
+  const payload = Buffer.from(JSON.stringify(compact), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function decodeSessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const payload = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const c = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!c?.i || !Array.isArray(c.cp)) return null;
+    const unlockedHints = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+    let hintsUsedCount = 0;
+    for (let st = 1; st <= 5; st++) {
+      const count = Number(c.hc?.[st - 1] || 0);
+      unlockedHints[st] = (STAGE_HINTS[st] || []).slice(0, count);
+      hintsUsedCount += unlockedHints[st].length;
+    }
+    const evidence = [...STAGE_EVIDENCE[0]];
+    for (const st of c.cp) {
+      if (STAGE_EVIDENCE[st]) evidence.push(...STAGE_EVIDENCE[st]);
+    }
+    return {
+      id: c.i,
+      teamName: c.t,
+      status: c.s,
+      startedAt: c.sa,
+      endedAt: c.ea ?? null,
+      finalRemainingSeconds: c.fr ?? null,
+      penaltySeconds: c.ps || 0,
+      currentStage: c.cs || 1,
+      completedStages: c.cp,
+      failedAttempts: c.fa || 0,
+      hintsUsedCount,
+      unlockedHints,
+      evidence,
+      events: [],
+      sqliQueriesCount: c.sq || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const key = part.slice(0, idx).trim();
+      const val = part.slice(idx + 1).trim();
+      out[key] = decodeURIComponent(val);
+    }
+  }
+  return out;
+}
+
+function persistSessionCookie(req, res, session) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const parts = [
+    `${SESSION_COOKIE}=${encodeURIComponent(encodeSessionToken(session))}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=86400',
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function resolveSession(req, sessionId) {
+  if (!sessionId) return null;
+  const mem = sessions.get(sessionId);
+  const cookies = parseCookies(req.headers.cookie);
+  const fromCookie = decodeSessionToken(cookies[SESSION_COOKIE]);
+
+  if (fromCookie && fromCookie.id === sessionId) {
+    if (!mem) {
+      sessions.set(sessionId, fromCookie);
+      return fromCookie;
+    }
+    // Prefer whichever copy has advanced further across serverless instances
+    const cookieProgress =
+      fromCookie.completedStages.length * 100 + fromCookie.hintsUsedCount + fromCookie.failedAttempts;
+    const memProgress =
+      mem.completedStages.length * 100 + mem.hintsUsedCount + mem.failedAttempts;
+    if (cookieProgress > memProgress || (fromCookie.status !== 'ACTIVE' && mem.status === 'ACTIVE')) {
+      fromCookie.events = mem.events;
+      sessions.set(sessionId, fromCookie);
+      return fromCookie;
+    }
+  }
+  return mem || null;
+}
 
 function computeRemainingSeconds(session) {
   if (session.status === 'VICTORY') {
@@ -52,8 +210,8 @@ function computeRemainingSeconds(session) {
 
 function computeScore(session) {
   const remaining = computeRemainingSeconds(session);
-  const stagePoints = session.completedStages.length * 120; // up to 720
-  const timeBonus = session.status === 'VICTORY' ? Math.round((remaining / INCIDENT_META.durationSeconds) * 280) : 0;
+  const stagePoints = session.completedStages.length * 150; // up to 750 across 5 stages
+  const timeBonus = session.status === 'VICTORY' ? Math.round((remaining / INCIDENT_META.durationSeconds) * 250) : 0;
   const hintPenalty = session.hintsUsedCount * 35;
   const failPenalty = session.failedAttempts * 15;
   return Math.max(0, Math.min(1000, stagePoints + timeBonus - hintPenalty - failPenalty));
@@ -103,15 +261,11 @@ function getUnlockedArtifacts(session) {
     artifacts.stage5 = {
       ciphertext: STAGE3_C2_PAYLOAD,
       recoveredKey: STAGE5_KEY,
-    };
-  }
-  if (session.currentStage >= 6) {
-    artifacts.stage6 = {
       incidentDate: INCIDENT_META.incidentDate,
       killSwitchEndpoint: '/api/v1/emergency/abort-wiper',
       expectedCN: 'patch.nutech.edu.pk',
       trustedCA: 'NUTECH-ROOT-CA-2026',
-      certificates: STAGE6_CERTIFICATES,
+      certificates: STAGE5_CERTIFICATES,
     };
   }
   return artifacts;
@@ -169,26 +323,20 @@ app.post('/api/session/start', (req, res) => {
     completedStages: [],
     failedAttempts: 0,
     hintsUsedCount: 0,
-    unlockedHints: { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] },
-    evidence: [
-      {
-        stage: 0,
-        label: 'Incident Target',
-        value: '10.42.0.10 (registrar-core)',
-        detail: 'Breach detected at 02:14 AM — Wiper armed on 30m timer',
-      },
-    ],
+    unlockedHints: { 1: [], 2: [], 3: [], 4: [], 5: [] },
+    evidence: [...STAGE_EVIDENCE[0]],
     events: [],
     sqliQueriesCount: 0,
   };
 
   addEvent(session, 'INFO', `Team "${teamName}" initiated Operation Blackout investigation.`);
   sessions.set(id, session);
+  persistSessionCookie(req, res, session);
   res.json(serializeSession(session));
 });
 
 app.get('/api/session/:id/status', (req, res) => {
-  const session = sessions.get(req.params.id);
+  const session = resolveSession(req, req.params.id);
   if (!session) {
     return res.status(404).json({ error: 'Session not found. Please start a new investigation.' });
   }
@@ -198,7 +346,7 @@ app.get('/api/session/:id/status', (req, res) => {
 app.post('/api/stage/:stageId/hint', (req, res) => {
   const stageId = Number(req.params.stageId);
   const { sessionId } = req.body || {};
-  const session = sessions.get(sessionId);
+  const session = resolveSession(req, sessionId);
 
   if (!session) return res.status(404).json({ error: 'Session not found.' });
   if (session.status !== 'ACTIVE') {
@@ -226,6 +374,7 @@ app.post('/api/stage/:stageId/hint', (req, res) => {
     `Stage ${stageId} Hint #${alreadyUnlocked.length} unlocked (-02:00 time penalty).`
   );
 
+  persistSessionCookie(req, res, session);
   res.json({
     hint: nextHint,
     hintIndex: alreadyUnlocked.length,
@@ -235,7 +384,7 @@ app.post('/api/stage/:stageId/hint', (req, res) => {
 
 app.post('/api/stage/3/sqli', (req, res) => {
   const { sessionId, query } = req.body || {};
-  const session = sessions.get(sessionId);
+  const session = resolveSession(req, sessionId);
   if (!session) return res.status(404).json({ error: 'Session not found.' });
   if (session.currentStage < 3) {
     return res.status(403).json({ error: 'Stage 3 is locked. Complete Stages 1 and 2 first.' });
@@ -246,12 +395,13 @@ app.post('/api/stage/3/sqli', (req, res) => {
   if (result.rows.length > 1 || (query || '').toLowerCase().includes('union')) {
     addEvent(session, 'INFO', `Stage 3 SQLi probe executed (${result.rows.length} rows returned).`);
   }
+  persistSessionCookie(req, res, session);
   res.json(result);
 });
 
 app.post('/api/stage/4/terminal', (req, res) => {
   const { sessionId, command } = req.body || {};
-  const session = sessions.get(sessionId);
+  const session = resolveSession(req, sessionId);
   if (!session) return res.status(404).json({ error: 'Session not found.' });
   if (session.currentStage < 4) {
     return res.status(403).json({ error: 'Stage 4 is locked. Complete Stage 3 first.' });
@@ -264,7 +414,7 @@ app.post('/api/stage/4/terminal', (req, res) => {
 app.post('/api/stage/:stageId/verify', (req, res) => {
   const stageId = Number(req.params.stageId);
   const { sessionId, answer } = req.body || {};
-  const session = sessions.get(sessionId);
+  const session = resolveSession(req, sessionId);
 
   if (!session) return res.status(404).json({ error: 'Session not found.' });
   const remaining = computeRemainingSeconds(session);
@@ -285,10 +435,7 @@ app.post('/api/stage/:stageId/verify', (req, res) => {
     if (ip === '10.42.8.19' && pillar === 'confidentiality') {
       passed = true;
       feedback = 'Attacker pivot IP (10.42.8.19) and Confidentiality breach confirmed! Admin Auth Portal unlocked.';
-      newEvidence = [
-        { stage: 1, label: 'Attacker Pivot IP', value: '10.42.8.19', detail: 'Internal lab host performing SYN scan, SSH brute-force & data exfil' },
-        { stage: 1, label: 'CIA Pillar Breached', value: 'Confidentiality', detail: 'Unauthorized exfiltration of fall2026_exam_records.tar.gz' },
-      ];
+      newEvidence = STAGE_EVIDENCE[1];
     } else if (ip === '10.42.8.19') {
       feedback = 'Attacker IP is correct, but re-check which CIA Triad pillar was violated when confidential exam records were exfiltrated.';
     } else if (pillar === 'confidentiality') {
@@ -299,9 +446,7 @@ app.post('/api/stage/:stageId/verify', (req, res) => {
     if (username === 'm.hamza_lab') {
       passed = true;
       feedback = 'Unauthorized SUPER_ADMIN escalation on m.hamza_lab confirmed! Database Query Console unlocked.';
-      newEvidence = [
-        { stage: 2, label: 'Compromised Account', value: 'm.hamza_lab', detail: 'Escalated LAB_ASSISTANT -> SUPER_ADMIN at 02:15:08 (Ticket: NONE)' },
-      ];
+      newEvidence = STAGE_EVIDENCE[2];
     } else {
       feedback = 'Incorrect account. Cross-reference IP 10.42.8.19 and Approval Ticket = NONE in the RBAC matrix.';
     }
@@ -310,10 +455,7 @@ app.post('/api/stage/:stageId/verify', (req, res) => {
     if (c2Payload === STAGE3_C2_PAYLOAD) {
       passed = true;
       feedback = 'Encrypted C2 drop extracted from exfil_notes! Server Linux SOC Terminal unlocked.';
-      newEvidence = [
-        { stage: 3, label: 'Encrypted C2 Payload', value: STAGE3_C2_PAYLOAD, detail: 'Extracted via UNION SELECT from hidden exfil_notes table' },
-        { stage: 3, label: 'File System Lead', value: '/var/registrar/bin/', detail: 'Check binary SHA-256 hashes against known_good.sha256' },
-      ];
+      newEvidence = STAGE_EVIDENCE[3];
     } else {
       feedback = 'Invalid C2 payload. Use UNION SELECT on the hidden exfil_notes table and copy the exact C2_DROP_01 payload string.';
     }
@@ -323,52 +465,34 @@ app.post('/api/stage/:stageId/verify', (req, res) => {
     if (tamperedFile === 'svc_registrar.bin' && malwareType === 'ransomware') {
       passed = true;
       feedback = `Tampered binary (svc_registrar.bin) & Ransomware classification confirmed! Decryption Key "${STAGE5_KEY}" recovered for Stage 5.`;
-      newEvidence = [
-        { stage: 4, label: 'Tampered Binary', value: 'svc_registrar.bin', detail: 'SHA-256 mismatch against known_good.sha256' },
-        { stage: 4, label: 'Malware Type', value: 'Ransomware', detail: 'AES-256 encryption + 4.5 BTC ransom note + SMB/445 spread' },
-        { stage: 4, label: 'C2 Decryption Key', value: STAGE5_KEY, detail: 'Use with Vigenère Decrypt after From Base64 in Stage 5' },
-      ];
+      newEvidence = STAGE_EVIDENCE[4];
     } else if (tamperedFile === 'svc_registrar.bin') {
       feedback = 'Tampered binary is correct! Now inspect behavior_trace.log or strings svc_registrar.bin to classify the malware type.';
     } else {
       feedback = 'Hash mismatch not identified. Run `sha256sum *` and compare every digest against `cat known_good.sha256`.';
     }
   } else if (stageId === 5) {
-    const authCode = String(answer?.authCode || '').trim().toUpperCase();
-    if (authCode === 'NUTECH-ABORT-9472') {
-      passed = true;
-      feedback = 'C2 command decrypted! Kill-Switch Auth Code & PKI Certificate Console unlocked.';
-      newEvidence = [
-        { stage: 5, label: 'Kill-Switch Endpoint', value: '/api/v1/emergency/abort-wiper', detail: 'Decrypted from C2 message' },
-        { stage: 5, label: 'Kill-Switch Auth Code', value: 'NUTECH-ABORT-9472', detail: 'Required to authorize emergency wiper abort' },
-        { stage: 5, label: 'Trusted PKI Policy', value: 'CN=patch.nutech.edu.pk | CA=NUTECH-ROOT-CA-2026', detail: 'Verify certificate validity, CA, and RSA signature in Stage 6' },
-      ];
-    } else {
-      feedback = 'Incorrect Auth Code. Apply From Base64 first, then Vigenère Decrypt using key BLACKOUT.';
-    }
-  } else if (stageId === 6) {
     const patchId = String(answer?.patchId || '').trim().toUpperCase();
     const authCode = String(answer?.authCode || '').trim().toUpperCase();
     if (patchId === 'PATCH-GAMMA' && authCode === 'NUTECH-ABORT-9472') {
       passed = true;
-      feedback = 'Valid X.509 signature verified! Emergency Kill-Switch executed — Wiper neutralized and Registrar Server restored!';
-      newEvidence = [
-        { stage: 6, label: 'Verified Patch', value: 'PATCH-GAMMA (nutech_killswitch_v2.6.pkg)', detail: 'Valid NUTECH-ROOT-CA-2026 signature & SHA-256 digest match' },
-      ];
+      feedback = 'C2 command decrypted & valid X.509 signature verified! Emergency Kill-Switch executed — Wiper neutralized and Registrar Server restored!';
+      newEvidence = STAGE_EVIDENCE[5];
     } else if (authCode !== 'NUTECH-ABORT-9472') {
-      feedback = 'Invalid Kill-Switch Auth Code. Check your Evidence Locker from Stage 5 (NUTECH-ABORT-9472).';
+      feedback = 'Incorrect Kill-Switch Auth Code. In Part A, apply From Base64 first, then Vigenère Decrypt using key BLACKOUT to recover AUTH_CODE.';
     } else if (patchId === 'PATCH-ALPHA') {
-      feedback = 'REJECTED: PATCH-ALPHA certificate EXPIRED on 2025-11-30 (current date is 2026-12-04).';
+      feedback = 'REJECTED: PATCH-ALPHA certificate EXPIRED on 2025-11-30 (current incident date is 2026-12-04).';
     } else if (patchId === 'PATCH-BETA') {
       feedback = 'REJECTED: PATCH-BETA is issued by an untrusted Self-Signed CA and its SHA-256 payload digest does NOT match the signature!';
     } else {
-      feedback = 'Select a valid signed patch package after verifying CA trust, expiry date, and RSA signature digest.';
+      feedback = 'Auth Code is valid! Now audit the 3 X.509 certificates in Part B and select the single valid signed patch package.';
     }
   }
 
   if (!passed) {
     session.failedAttempts += 1;
     addEvent(session, 'WARN', `Stage ${stageId} verification failed (Total failed: ${session.failedAttempts}).`);
+    persistSessionCookie(req, res, session);
     return res.status(400).json({
       success: false,
       feedback,
@@ -379,7 +503,7 @@ app.post('/api/stage/:stageId/verify', (req, res) => {
   session.completedStages.push(stageId);
   session.evidence.push(...newEvidence);
 
-  if (stageId === 6) {
+  if (stageId === 5) {
     session.finalRemainingSeconds = computeRemainingSeconds(session);
     session.status = 'VICTORY';
     session.endedAt = Date.now();
@@ -393,6 +517,7 @@ app.post('/api/stage/:stageId/verify', (req, res) => {
     addEvent(session, 'SUCCESS', `Stage ${stageId} cleared! Unlocked Stage ${stageId + 1}.`);
   }
 
+  persistSessionCookie(req, res, session);
   res.json({
     success: true,
     feedback,
@@ -434,16 +559,20 @@ app.post('/api/admin/reset', (_req, res) => {
   res.json({ ok: true, message: 'All active and historical sessions cleared.' });
 });
 
-// Serve built frontend in production / single-command mode
-const distDir = path.resolve(__dirname, '../client/dist');
-if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
-  app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api/')) return next();
-    res.sendFile(path.join(distDir, 'index.html'));
+// Serve built frontend in production / single-command mode (when not running on Vercel)
+if (!process.env.VERCEL) {
+  const distDir = path.resolve(__dirname, '../client/dist');
+  if (fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) return next();
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, () => {
+    console.log(`[SOC-API] Operation Blackout server listening on http://localhost:${PORT}`);
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`[SOC-API] Operation Blackout server listening on http://localhost:${PORT}`);
-});
+export default app;

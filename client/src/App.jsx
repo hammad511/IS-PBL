@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Lightbulb, CheckCircle2, AlertTriangle } from 'lucide-react';
+import {
+  Lightbulb,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  Box,
+  Compass,
+  Terminal as TerminalIcon,
+  ArrowRight,
+  Crosshair,
+} from 'lucide-react';
 import { api } from './utils/api.js';
 import { sfx, setSoundMuted, isSoundMuted } from './utils/sound.js';
 import MissionBriefing from './components/MissionBriefing.jsx';
@@ -7,12 +17,12 @@ import TopBar from './components/TopBar.jsx';
 import EvidenceLocker from './components/EvidenceLocker.jsx';
 import VictoryScreen from './components/VictoryScreen.jsx';
 import AdminDashboard from './components/AdminDashboard.jsx';
+import SocRoom3D, { STATIONS_3D } from './components/SocRoom3D.jsx';
 import Stage1Network from './components/stages/Stage1Network.jsx';
 import Stage2Rbac from './components/stages/Stage2Rbac.jsx';
 import Stage3Sqli from './components/stages/Stage3Sqli.jsx';
 import Stage4Terminal from './components/stages/Stage4Terminal.jsx';
 import Stage5Crypto from './components/stages/Stage5Crypto.jsx';
-import Stage6Pki from './components/stages/Stage6Pki.jsx';
 
 const STORAGE_KEY = 'soc_escape_session_id';
 
@@ -29,15 +39,19 @@ export default function App() {
 
 function PlayerWorkspace() {
   const [session, setSession] = useState(null);
-  const [remainingSeconds, setRemainingSeconds] = useState(1800);
+  const [remainingSeconds, setRemainingSeconds] = useState(2700);
   const [activeStage, setActiveStage] = useState(1);
+  const [focusedStage, setFocusedStage] = useState(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [externalPick, setExternalPick] = useState(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [hintLoading, setHintLoading] = useState(false);
   const [banner, setBanner] = useState(null);
   const [bootError, setBootError] = useState('');
   const [muted, setMuted] = useState(isSoundMuted());
-  const [lockerOpen, setLockerOpen] = useState(true);
+  const [lockerOpen, setLockerOpen] = useState(false);
+  const [tour3D, setTour3D] = useState(false);
 
   useEffect(() => {
     const savedId = localStorage.getItem(STORAGE_KEY);
@@ -48,11 +62,24 @@ function PlayerWorkspace() {
         setSession(data);
         setRemainingSeconds(data.remainingSeconds);
         setActiveStage(data.currentStage);
+        setFocusedStage(data.currentStage);
       })
       .catch(() => {
         localStorage.removeItem(STORAGE_KEY);
       });
   }, []);
+
+  // Press Escape to collapse right-side Station HUD and walk freely around the 3D Hacker Vault
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && terminalOpen) {
+        setTerminalOpen(false);
+        setFocusedStage(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [terminalOpen]);
 
   useEffect(() => {
     if (!session || session.status !== 'ACTIVE') return;
@@ -92,13 +119,66 @@ function PlayerWorkspace() {
       setSession(data);
       setRemainingSeconds(data.remainingSeconds);
       setActiveStage(1);
-      setBanner(null);
+      setFocusedStage(null);
+      setTerminalOpen(false);
+      setExternalPick(null);
+      setBanner({
+        type: 'success',
+        text: 'Welcome to the 3D Hacker Vault! Move your 3D Analyst with WASD/Arrows or click any glowing 3D station/object to walk there and hack.',
+      });
       sfx.unlock();
     } catch (err) {
       setBootError(err.message || 'Unable to connect to SOC backend API.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleOpenStation = (stageNum) => {
+    if (!session) return;
+    if (stageNum > session.currentStage) {
+      sfx.error();
+      setBanner({
+        type: 'error',
+        text: `Station 0${stageNum} is LOCKED. Complete Event 0${session.currentStage} first to energize its green Matrix conduit.`,
+      });
+      return;
+    }
+    setActiveStage(stageNum);
+    setFocusedStage(stageNum);
+    setTerminalOpen(true);
+    sfx.unlock();
+  };
+
+  const handleDirect3DAction = (hit) => {
+    if (!session || !hit) return;
+    const stageNum = hit.stationId;
+    if (stageNum > session.currentStage) {
+      sfx.error();
+      setBanner({
+        type: 'error',
+        text: `3D Object locked — complete Event 0${session.currentStage} first before accessing Station 0${stageNum}.`,
+      });
+      return;
+    }
+    setActiveStage(stageNum);
+    setFocusedStage(stageNum);
+    setTerminalOpen(true);
+    setExternalPick({
+      action: hit.action,
+      value: hit.value,
+      ts: Date.now(),
+    });
+    setBanner({
+      type: 'success',
+      text: `3D Target Acquired: ${hit.title || hit.value} — synced directly into Station 0${stageNum} HUD!`,
+    });
+    sfx.unlock();
+  };
+
+  const handleBackToRoom = () => {
+    setTerminalOpen(false);
+    setFocusedStage(null);
   };
 
   const handleVerifyStage = async (stageId, answer) => {
@@ -111,9 +191,15 @@ function PlayerWorkspace() {
       setRemainingSeconds(res.session.remainingSeconds);
       if (res.session.status === 'VICTORY') {
         sfx.victory();
+        setTerminalOpen(false);
+        setFocusedStage(null);
       } else {
         sfx.unlock();
-        setActiveStage(res.session.currentStage);
+        const nextStage = res.session.currentStage;
+        setActiveStage(nextStage);
+        // Collapse HUD briefly so player watches their 3D Hero walk along the green conduit to the next 3D station & NPCs!
+        setTerminalOpen(false);
+        setFocusedStage(nextStage);
       }
       setBanner({ type: 'success', text: res.feedback });
     } catch (err) {
@@ -152,6 +238,11 @@ function PlayerWorkspace() {
     setSession(null);
     setBanner(null);
     setActiveStage(1);
+    setFocusedStage(null);
+    setTerminalOpen(false);
+    setExternalPick(null);
+    setLockerOpen(false);
+    setTour3D(false);
   };
 
   const handleToggleMute = () => {
@@ -160,126 +251,292 @@ function PlayerWorkspace() {
     setSoundMuted(next);
   };
 
-  if (!session) {
-    return <MissionBriefing onStart={handleStart} loading={loading} error={bootError} />;
-  }
+  const phase = !session
+    ? 'briefing'
+    : session.status === 'VICTORY' || session.status === 'EXPIRED'
+      ? 'victory'
+      : 'playing';
 
-  if (session.status === 'VICTORY' || session.status === 'EXPIRED') {
-    return <VictoryScreen session={session} onRestart={handleRestart} />;
-  }
-
-  const currentHints = session.unlockedHints?.[activeStage] || [];
-  const isStageCompleted = session.completedStages.includes(activeStage);
+  const currentHints = session?.unlockedHints?.[activeStage] || [];
+  const isStageCompleted = session?.completedStages?.includes(activeStage) || false;
+  const currentStationMeta = STATIONS_3D.find((s) => s.id === (session?.currentStage || 1)) || STATIONS_3D[0];
+  const activeStationMeta = STATIONS_3D.find((s) => s.id === activeStage) || STATIONS_3D[0];
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <TopBar
-        session={session}
-        remainingSeconds={remainingSeconds}
-        activeStage={activeStage}
-        onSelectStage={setActiveStage}
-        onRequestHint={handleRequestHint}
-        hintLoading={hintLoading}
-        muted={muted}
-        onToggleMute={handleToggleMute}
-        lockerOpen={lockerOpen}
-        onToggleLocker={() => setLockerOpen((v) => !v)}
-      />
+    <div className="h-screen flex flex-col bg-[#030504] overflow-hidden">
+      {phase === 'playing' && (
+        <TopBar
+          session={session}
+          remainingSeconds={remainingSeconds}
+          activeStage={activeStage}
+          terminalOpen={terminalOpen}
+          onToggleView={() => {
+            if (terminalOpen) {
+              handleBackToRoom();
+            } else {
+              handleOpenStation(activeStage <= session.currentStage ? activeStage : session.currentStage);
+            }
+          }}
+          onSelectStage={handleOpenStation}
+          onRequestHint={handleRequestHint}
+          hintLoading={hintLoading}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          lockerOpen={lockerOpen}
+          onToggleLocker={() => setLockerOpen((v) => !v)}
+          onRestart={handleRestart}
+        />
+      )}
 
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 py-5 flex flex-col lg:flex-row gap-5">
-        <div className="flex-1 min-w-0 space-y-4">
-          {banner && (
+      <div className="flex-1 flex min-h-0 relative overflow-hidden">
+        {/* ONE Persistent Full-Time Live 3D Hacker Vault Viewport (Zero reload flicker!) */}
+        <div className="flex-1 relative min-w-0 h-full">
+          <SocRoom3D
+            ambientMode={phase === 'briefing' || (phase === 'victory' && !tour3D)}
+            currentStage={session?.currentStage || 1}
+            completedStages={session?.completedStages || []}
+            remainingSeconds={remainingSeconds}
+            status={session?.status || 'ACTIVE'}
+            focusedStage={phase === 'playing' ? focusedStage : null}
+            hudOpen={phase === 'playing' && terminalOpen}
+            onSelectStation={handleOpenStation}
+            onDirect3DAction={handleDirect3DAction}
+          />
+
+          {phase === 'briefing' && (
+            <MissionBriefing onStart={handleStart} loading={loading} error={bootError} />
+          )}
+
+          {phase === 'victory' && (
+            <VictoryScreen
+              session={session}
+              onRestart={handleRestart}
+              tour3D={tour3D}
+              onToggleTour3D={() => setTour3D((v) => !v)}
+            />
+          )}
+
+          {/* Active Gameplay Floating HUD Elements */}
+          {phase === 'playing' && banner && (
             <div
-              className={`rounded-md px-3.5 py-2.5 text-xs font-mono flex items-start gap-2.5 border ${
-                banner.type === 'success'
-                  ? 'bg-emerald-950/50 border-emerald-800 text-emerald-300'
-                  : banner.type === 'hint'
-                    ? 'bg-amber-950/50 border-amber-800 text-amber-200'
-                    : 'bg-red-950/50 border-red-800 text-red-300'
+              className={`absolute top-3 z-20 transition-all ${
+                terminalOpen
+                  ? 'left-3 hidden lg:block w-[420px] max-w-[calc(100%-585px)]'
+                  : 'left-1/2 -translate-x-1/2 w-[min(92%,680px)]'
               }`}
             >
-              {banner.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
-              ) : banner.type === 'hint' ? (
-                <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
-              )}
-              <span className="leading-relaxed">{banner.text}</span>
-            </div>
-          )}
-
-          {currentHints.length > 0 && (
-            <div className="rounded-md bg-amber-950/30 border border-amber-900/70 p-3.5 space-y-1.5">
-              <div className="text-[11px] font-mono font-semibold text-amber-400 uppercase flex items-center gap-1.5">
-                <Lightbulb className="w-3.5 h-3.5" /> Unlocked Hints (Stage 0{activeStage})
-              </div>
-              {currentHints.map((h, i) => (
-                <div key={i} className="text-xs text-amber-100/90 leading-relaxed font-mono">
-                  <span className="text-amber-400 font-semibold">#{i + 1}:</span> {h}
+              <div
+                role="status"
+                className={`rounded-lg px-3.5 py-2.5 text-xs flex items-start justify-between gap-3 border backdrop-blur-md shadow-2xl ${
+                  banner.type === 'success'
+                    ? 'bg-[#031609]/92 border-[#00ff41]/55 text-[#d9ffe2]'
+                    : banner.type === 'hint'
+                      ? 'bg-[#1c1202]/92 border-[#ffaa00]/55 text-[#ffe7b3]'
+                      : 'bg-[#21040b]/92 border-[#ff003c]/60 text-[#ffd6e0]'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {banner.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#00ff41]" />
+                  ) : banner.type === 'hint' ? (
+                    <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-[#ffaa00]" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#ff003c]" />
+                  )}
+                  <span className="leading-relaxed font-mono text-[11px]">{banner.text}</span>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setBanner(null)}
+                  className="text-current opacity-70 hover:opacity-100 p-0.5 cursor-pointer shrink-0"
+                  aria-label="Dismiss notification"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
-          {activeStage === 1 && (
-            <Stage1Network
-              data={session.artifacts?.stage1}
-              isCompleted={isStageCompleted}
-              onVerify={(ans) => handleVerifyStage(1, ans)}
-              submitting={submitting}
-            />
+          {/* Bottom-Left 3D Controls Pill (Always visible in playing mode!) */}
+          {phase === 'playing' && (
+            <div className="absolute bottom-4 left-4 z-20 flex flex-wrap items-center gap-2 pointer-events-auto">
+              <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-lg hacker-glass text-[11px] font-mono text-[#86d99a]">
+                <Box className="w-3.5 h-3.5 text-[#00ff41] shrink-0" />
+                <span className="text-[#00ff41] font-bold">WASD</span>
+                <span>Walk</span>
+                <span className="text-[#184a25]">·</span>
+                <span className="text-[#00e5ff] font-bold">Drag</span>
+                <span>Orbit</span>
+                <span className="text-[#184a25]">·</span>
+                <span className="text-[#ffaa00] font-bold">Click 3D Objects</span>
+                <span>{terminalOpen ? 'Syncs HUD' : 'Walk & Hack'}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTerminalOpen(false);
+                  setFocusedStage(null);
+                }}
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-mono font-medium cursor-pointer shadow-lg"
+                title="Reset camera and walk freely around the 3D Hacker Vault"
+              >
+                <Compass className="w-3.5 h-3.5 text-[#00ff41]" />
+                <span>{terminalOpen ? 'Walk Free' : 'Room Overview'}</span>
+              </button>
+            </div>
           )}
-          {activeStage === 2 && (
-            <Stage2Rbac
-              data={session.artifacts?.stage2}
-              isCompleted={isStageCompleted}
-              onVerify={(ans) => handleVerifyStage(2, ans)}
-              submitting={submitting}
-            />
+
+          {/* Bottom-Right Active Objective Quick-Launch CTA when HUD is collapsed */}
+          {phase === 'playing' && !terminalOpen && (
+            <div className="absolute bottom-4 right-4 z-20">
+              <button
+                type="button"
+                onClick={() => handleOpenStation(session.currentStage)}
+                className="btn-primary inline-flex items-center gap-2.5 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-mono font-bold shadow-2xl cursor-pointer"
+              >
+                <TerminalIcon className="w-4 h-4 shrink-0" />
+                <span>
+                  Open Station {currentStationMeta.code}: {currentStationMeta.name}
+                </span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
           )}
-          {activeStage === 3 && (
-            <Stage3Sqli
-              sessionId={session.sessionId}
-              data={session.artifacts?.stage3}
-              isCompleted={isStageCompleted}
-              onVerify={(ans) => handleVerifyStage(3, ans)}
-              submitting={submitting}
-            />
-          )}
-          {activeStage === 4 && (
-            <Stage4Terminal
-              sessionId={session.sessionId}
-              data={session.artifacts?.stage4}
-              isCompleted={isStageCompleted}
-              onVerify={(ans) => handleVerifyStage(4, ans)}
-              submitting={submitting}
-            />
-          )}
-          {activeStage === 5 && (
-            <Stage5Crypto
-              data={session.artifacts?.stage5}
-              isCompleted={isStageCompleted}
-              onVerify={(ans) => handleVerifyStage(5, ans)}
-              submitting={submitting}
-            />
-          )}
-          {activeStage === 6 && (
-            <Stage6Pki
-              data={session.artifacts?.stage6}
-              isCompleted={isStageCompleted}
-              onVerify={(ans) => handleVerifyStage(6, ans)}
-              submitting={submitting}
-            />
+
+          {/* Non-Blocking Right-Side Translucent 3D Hacker Station HUD */}
+          {phase === 'playing' && terminalOpen && (
+            <aside
+              aria-label={`Station 0${activeStage} Hacker HUD`}
+              className="absolute top-3 right-3 bottom-3 z-30 w-[calc(100%-1.5rem)] sm:w-[490px] lg:w-[555px] rounded-xl hacker-glass flex flex-col overflow-hidden"
+            >
+              {/* Slim Hacker HUD Header */}
+              <div className="px-4 py-2.5 border-b border-[#00ff41]/30 bg-[#020804]/90 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0 font-mono text-[11px]">
+                  <Crosshair className="w-3.5 h-3.5 text-[#00ff41] shrink-0" />
+                  <span className="text-[#00ff41] font-bold truncate">
+                    NODE {activeStationMeta.code} · {activeStationMeta.short.toUpperCase()}
+                  </span>
+                  <span className="hidden sm:inline text-[#4d8f5d] shrink-0">
+                    ({activeStationMeta.npcName})
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBackToRoom}
+                  className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-mono font-semibold cursor-pointer shrink-0"
+                  title="Collapse HUD and walk freely around the 3D room (ESC)"
+                >
+                  <Box className="w-3 h-3 text-[#00ff41]" />
+                  <span>Hide HUD</span>
+                  <span className="text-[10px] text-[#4d8f5d]">(ESC)</span>
+                </button>
+              </div>
+
+              {/* Scrollable Stage Body */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* Inline Banner for mobile / small viewports when left toast is hidden */}
+                {banner && (
+                  <div
+                    role="status"
+                    className={`lg:hidden rounded-md px-3 py-2 text-xs flex items-start justify-between gap-2 border font-mono ${
+                      banner.type === 'success'
+                        ? 'bg-[#00ff41]/12 border-[#00ff41]/45 text-[#d9ffe2]'
+                        : banner.type === 'hint'
+                          ? 'bg-[#ffaa00]/12 border-[#ffaa00]/45 text-[#ffe7b3]'
+                          : 'bg-[#ff003c]/15 border-[#ff003c]/50 text-[#ffd6e0]'
+                    }`}
+                  >
+                    <span className="leading-relaxed text-[11px]">{banner.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setBanner(null)}
+                      className="text-current opacity-70 hover:opacity-100 p-0.5 cursor-pointer shrink-0"
+                      aria-label="Dismiss notification"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {currentHints.length > 0 && (
+                  <div className="rounded-md bg-[#ffaa00]/10 border border-[#ffaa00]/40 px-3.5 py-2.5 space-y-1.5">
+                    <div className="text-[11px] font-mono font-bold text-[#ffaa00] uppercase tracking-wider flex items-center gap-1.5">
+                      <Lightbulb className="w-3.5 h-3.5" />
+                      Event 0{activeStage} Analyst Hints
+                    </div>
+                    <div className="space-y-1">
+                      {currentHints.map((h, i) => (
+                        <div key={i} className="text-xs text-[#ffe7b3] leading-relaxed">
+                          <span className="font-mono text-[#ffaa00] font-bold mr-1.5">#{i + 1}</span>
+                          {h}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeStage === 1 && (
+                  <Stage1Network
+                    data={session.artifacts?.stage1}
+                    isCompleted={isStageCompleted}
+                    onVerify={(ans) => handleVerifyStage(1, ans)}
+                    submitting={submitting}
+                    externalPick={externalPick}
+                  />
+                )}
+                {activeStage === 2 && (
+                  <Stage2Rbac
+                    data={session.artifacts?.stage2}
+                    isCompleted={isStageCompleted}
+                    onVerify={(ans) => handleVerifyStage(2, ans)}
+                    submitting={submitting}
+                    externalPick={externalPick}
+                  />
+                )}
+                {activeStage === 3 && (
+                  <Stage3Sqli
+                    sessionId={session.sessionId}
+                    data={session.artifacts?.stage3}
+                    isCompleted={isStageCompleted}
+                    onVerify={(ans) => handleVerifyStage(3, ans)}
+                    submitting={submitting}
+                    externalPick={externalPick}
+                  />
+                )}
+                {activeStage === 4 && (
+                  <Stage4Terminal
+                    sessionId={session.sessionId}
+                    data={session.artifacts?.stage4}
+                    isCompleted={isStageCompleted}
+                    onVerify={(ans) => handleVerifyStage(4, ans)}
+                    submitting={submitting}
+                    externalPick={externalPick}
+                  />
+                )}
+                {activeStage === 5 && (
+                  <Stage5Crypto
+                    data={session.artifacts?.stage5}
+                    isCompleted={isStageCompleted}
+                    onVerify={(ans) => handleVerifyStage(5, ans)}
+                    submitting={submitting}
+                    externalPick={externalPick}
+                  />
+                )}
+              </div>
+            </aside>
           )}
         </div>
 
-        <EvidenceLocker
-          evidence={session.evidence}
-          open={lockerOpen}
-          onClose={() => setLockerOpen(false)}
-        />
-      </main>
+        {phase === 'playing' && (
+          <EvidenceLocker
+            evidence={session.evidence}
+            open={lockerOpen}
+            onClose={() => setLockerOpen(false)}
+          />
+        )}
+      </div>
     </div>
   );
 }

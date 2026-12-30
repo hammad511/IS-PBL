@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "description": "Operation Blackout: The Registrar Breach — CS290 Interactive SOC Cybersecurity Escape Room",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "install:all": "npm install && npm --prefix server install && npm --prefix client install",
     "dev:server": "npm --prefix server run dev",
@@ -10,6 +14,10 @@
     "dev": "concurrently -n API,SOC -c cyan,green \"npm run dev:server\" \"npm run dev:client\"",
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
