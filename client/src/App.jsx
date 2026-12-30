@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Lightbulb,
   CheckCircle2,
@@ -25,6 +25,10 @@ import Stage4Terminal from './components/stages/Stage4Terminal.jsx';
 import Stage5Crypto from './components/stages/Stage5Crypto.jsx';
 
 const STORAGE_KEY = 'soc_escape_session_id';
+const HUD_SIZE_KEY = 'soc_escape_hud_size';
+const DEFAULT_HUD_WIDTH = 555;
+const MIN_HUD_WIDTH = 340;
+const MIN_HUD_HEIGHT = 280;
 
 export default function App() {
   const isAdminRoute =
@@ -52,6 +56,84 @@ function PlayerWorkspace() {
   const [muted, setMuted] = useState(isSoundMuted());
   const [lockerOpen, setLockerOpen] = useState(false);
   const [tour3D, setTour3D] = useState(false);
+  const viewportRef = useRef(null);
+  const [hudSize, setHudSize] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HUD_SIZE_KEY) || 'null');
+      if (saved && typeof saved.width === 'number') {
+        return {
+          width: Math.max(MIN_HUD_WIDTH, saved.width),
+          height: typeof saved.height === 'number' ? Math.max(MIN_HUD_HEIGHT, saved.height) : null,
+        };
+      }
+    } catch {}
+    return { width: DEFAULT_HUD_WIDTH, height: null };
+  });
+  const [resizingEdge, setResizingEdge] = useState(null);
+
+  const startHudResize = (edge) => (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const container = viewportRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const maxW = Math.max(MIN_HUD_WIDTH, rect.width - 24);
+    const maxH = Math.max(MIN_HUD_HEIGHT, rect.height - 24);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = Math.min(hudSize.width, maxW);
+    const startHeight = hudSize.height != null ? Math.min(hudSize.height, maxH) : maxH;
+
+    const cursorMap = {
+      left: 'ew-resize',
+      bottom: 'ns-resize',
+      'bottom-left': 'nesw-resize',
+    };
+    setResizingEdge(edge);
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = cursorMap[edge] || 'default';
+
+    let latest = { width: startWidth, height: hudSize.height };
+
+    const onMove = (ev) => {
+      const next = { ...latest };
+      if (edge === 'left' || edge === 'bottom-left') {
+        const dx = startX - ev.clientX;
+        next.width = Math.round(Math.min(maxW, Math.max(MIN_HUD_WIDTH, startWidth + dx)));
+      }
+      if (edge === 'bottom' || edge === 'bottom-left') {
+        const dy = ev.clientY - startY;
+        const clampedH = Math.round(Math.min(maxH, Math.max(MIN_HUD_HEIGHT, startHeight + dy)));
+        next.height = clampedH >= maxH - 6 ? null : clampedH;
+      }
+      latest = next;
+      setHudSize(next);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      setResizingEdge(null);
+      try {
+        localStorage.setItem(HUD_SIZE_KEY, JSON.stringify(latest));
+      } catch {}
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const resetHudSize = () => {
+    const next = { width: DEFAULT_HUD_WIDTH, height: null };
+    setHudSize(next);
+    try {
+      localStorage.removeItem(HUD_SIZE_KEY);
+    } catch {}
+  };
 
   useEffect(() => {
     const savedId = localStorage.getItem(STORAGE_KEY);
@@ -290,7 +372,7 @@ function PlayerWorkspace() {
 
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         {/* ONE Persistent Full-Time Live 3D Hacker Vault Viewport (Zero reload flicker!) */}
-        <div className="flex-1 relative min-w-0 h-full">
+        <div ref={viewportRef} className="flex-1 relative min-w-0 h-full">
           <SocRoom3D
             ambientMode={phase === 'briefing' || (phase === 'victory' && !tour3D)}
             currentStage={session?.currentStage || 1}
@@ -321,9 +403,14 @@ function PlayerWorkspace() {
             <div
               className={`absolute top-3 z-20 transition-all ${
                 terminalOpen
-                  ? 'left-3 hidden lg:block w-[420px] max-w-[calc(100%-585px)]'
+                  ? 'left-3 hidden lg:block w-[420px]'
                   : 'left-1/2 -translate-x-1/2 w-[min(92%,680px)]'
               }`}
+              style={
+                terminalOpen
+                  ? { maxWidth: `max(200px, calc(100% - ${hudSize.width + 30}px))` }
+                  : undefined
+              }
             >
               <div
                 role="status"
@@ -404,12 +491,77 @@ function PlayerWorkspace() {
             </div>
           )}
 
-          {/* Non-Blocking Right-Side Translucent 3D Hacker Station HUD */}
+          {/* Non-Blocking Right-Side Translucent 3D Hacker Station HUD (Cursor-Resizable) */}
           {phase === 'playing' && terminalOpen && (
             <aside
               aria-label={`Station 0${activeStage} Hacker HUD`}
-              className="absolute top-3 right-3 bottom-3 z-30 w-[calc(100%-1.5rem)] sm:w-[490px] lg:w-[555px] rounded-xl hacker-glass flex flex-col overflow-hidden"
+              style={{
+                width: `min(${hudSize.width}px, calc(100% - 1.5rem))`,
+                height:
+                  hudSize.height != null
+                    ? `min(${hudSize.height}px, calc(100% - 1.5rem))`
+                    : 'calc(100% - 1.5rem)',
+              }}
+              className={`absolute top-3 right-3 z-30 rounded-xl hacker-glass flex flex-col overflow-hidden ${
+                resizingEdge ? 'ring-1 ring-[#00ff41]/70' : ''
+              }`}
             >
+              {/* Left Edge Resize Handle (Width) */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize HUD width"
+                onPointerDown={startHudResize('left')}
+                onDoubleClick={resetHudSize}
+                title="Drag to resize width (double-click to reset)"
+                className="group absolute top-2 bottom-4 left-0 w-2.5 z-40 cursor-ew-resize flex items-center justify-start pl-0.5 touch-none"
+              >
+                <div
+                  className={`w-1 h-12 rounded-full transition-colors ${
+                    resizingEdge === 'left' || resizingEdge === 'bottom-left'
+                      ? 'bg-[#00ff41] shadow-[0_0_8px_#00ff41]'
+                      : 'bg-[#00ff41]/25 group-hover:bg-[#00ff41]/80'
+                  }`}
+                />
+              </div>
+
+              {/* Bottom Edge Resize Handle (Height) */}
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize HUD height"
+                onPointerDown={startHudResize('bottom')}
+                onDoubleClick={resetHudSize}
+                title="Drag to resize height (double-click to reset)"
+                className="group absolute left-4 right-2 bottom-0 h-2.5 z-40 cursor-ns-resize flex items-end justify-center pb-0.5 touch-none"
+              >
+                <div
+                  className={`h-1 w-12 rounded-full transition-colors ${
+                    resizingEdge === 'bottom' || resizingEdge === 'bottom-left'
+                      ? 'bg-[#00ff41] shadow-[0_0_8px_#00ff41]'
+                      : 'bg-[#00ff41]/25 group-hover:bg-[#00ff41]/80'
+                  }`}
+                />
+              </div>
+
+              {/* Bottom-Left Corner Resize Handle (Width + Height) */}
+              <div
+                role="separator"
+                aria-label="Resize HUD width and height"
+                onPointerDown={startHudResize('bottom-left')}
+                onDoubleClick={resetHudSize}
+                title="Drag corner to resize width & height (double-click to reset)"
+                className="group absolute left-0 bottom-0 w-4 h-4 z-50 cursor-nesw-resize flex items-end justify-start p-1 touch-none"
+              >
+                <div
+                  className={`w-2 h-2 border-l-2 border-b-2 rounded-bl-[2px] transition-colors ${
+                    resizingEdge === 'bottom-left'
+                      ? 'border-[#00ff41]'
+                      : 'border-[#00ff41]/40 group-hover:border-[#00ff41]'
+                  }`}
+                />
+              </div>
+
               {/* Slim Hacker HUD Header */}
               <div className="px-4 py-2.5 border-b border-[#00ff41]/30 bg-[#020804]/90 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0 font-mono text-[11px]">
