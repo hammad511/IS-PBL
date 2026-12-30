@@ -232,11 +232,13 @@ export default function Stage1Network({ data, isCompleted, onVerify, submitting,
             <table className="w-full text-left border-collapse font-mono text-[11px]">
               <thead className="sticky top-0 bg-[#07180c] text-[#86d99a] border-b border-[#113019] z-10">
                 <tr>
-                  <th className="py-2 px-2.5 font-semibold">SEV</th>
-                  <th className="py-2 px-2.5 font-semibold">ACT</th>
-                  <th className="py-2 px-2.5 font-semibold">SRC IP</th>
-                  <th className="py-2 px-2.5 font-semibold">DST:PORT</th>
-                  <th className="py-2 px-2.5 font-semibold">MESSAGE</th>
+                  <th className="py-2 px-2 font-semibold whitespace-nowrap">ID</th>
+                  <th className="py-2 px-2 font-semibold whitespace-nowrap">TIME</th>
+                  <th className="py-2 px-2 font-semibold">SEV</th>
+                  <th className="py-2 px-2 font-semibold">ACT</th>
+                  <th className="py-2 px-2 font-semibold whitespace-nowrap">SRC IP</th>
+                  <th className="py-2 px-2 font-semibold whitespace-nowrap">DST:PORT</th>
+                  <th className="py-2 px-2 font-semibold">MESSAGE</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#0d2213]">
@@ -257,7 +259,9 @@ export default function Stage1Network({ data, isCompleted, onVerify, submitting,
                               : 'hover:bg-[#07180c]'
                       }`}
                     >
-                      <td className="py-1.5 px-2.5">
+                      <td className="py-1.5 px-2 whitespace-nowrap text-[#4d8f5d]">#{log.id}</td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-[#86d99a]">{log.timestamp}</td>
+                      <td className="py-1.5 px-2">
                         <span
                           className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${getSeverityBadge(
                             log.severity
@@ -266,16 +270,16 @@ export default function Stage1Network({ data, isCompleted, onVerify, submitting,
                           {log.severity}
                         </span>
                       </td>
-                      <td className={`py-1.5 px-2.5 ${getActionColor(log.action)}`}>{log.action}</td>
-                      <td className={`py-1.5 px-2.5 whitespace-nowrap ${getIpColor(log.srcIp)}`}>
+                      <td className={`py-1.5 px-2 ${getActionColor(log.action)}`}>{log.action}</td>
+                      <td className={`py-1.5 px-2 whitespace-nowrap ${getIpColor(log.srcIp)}`}>
                         {log.srcIp}
                       </td>
-                      <td className="py-1.5 px-2.5 whitespace-nowrap">
+                      <td className="py-1.5 px-2 whitespace-nowrap">
                         <span className={getIpColor(log.dstIp)}>{log.dstIp}</span>
                         <span className="text-[#3d734b]">:</span>
                         <span className="text-[#86d99a]">{log.port}</span>
                       </td>
-                      <td className="py-1.5 px-2.5 text-[#e2ffe8]">{log.message}</td>
+                      <td className="py-1.5 px-2 text-[#e2ffe8]">{log.message}</td>
                     </tr>
                   );
                 })}
